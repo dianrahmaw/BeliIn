@@ -72,11 +72,12 @@ export const LoginPage: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-xs font-semibold text-ink-primary block mb-1.5">
+            <label htmlFor="login-email" className="text-xs font-semibold text-ink-primary block mb-1.5">
               Alamat Email
             </label>
             <div className="relative">
               <input
+                id="login-email"
                 type="email"
                 required
                 value={email}
@@ -89,11 +90,12 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-ink-primary block mb-1.5">
+            <label htmlFor="login-password" className="text-xs font-semibold text-ink-primary block mb-1.5">
               Kata Sandi
             </label>
             <div className="relative">
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
@@ -104,9 +106,11 @@ export const LoginPage: React.FC = () => {
               <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
               <button
                 type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-ink-primary"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                aria-pressed={showPassword}
+                title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none focus:text-blue-600 p-0.5 rounded"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>

@@ -6,7 +6,6 @@ import {
   RotateCcw,
   LayoutGrid,
   List,
-  SlidersHorizontal,
   Heart,
   X,
   ChevronLeft,
@@ -15,11 +14,30 @@ import {
 import { catalogApi } from '../api/catalog';
 import { Category, Product } from '../types';
 import { ProductCard } from '../components/catalog/ProductCard';
+import { CatalogFilterSidebar } from '../components/catalog/CatalogFilterSidebar';
+import {
+  CatalogFilters,
+  PAYMENT_METHOD_OPTIONS,
+  PROMO_PROGRAM_OPTIONS,
+  SHIPPING_OPTION_LIST,
+} from '../components/catalog/catalogFilterOptions';
+import { formatRupiah } from '../utils/formatters';
 import { Button, EmptyState, Modal, ProductCardSkeleton, cn } from '../components/ui';
 import { useWishlist } from '../utils/wishlist';
 
-type PricePreset = 'all' | 'under_100k' | '100k_500k' | 'above_500k';
 type SortOption = 'latest' | 'price_asc' | 'price_desc' | 'name_asc';
+
+function parseListParam(value: string | null): string[] {
+  if (!value) return [];
+  return value
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function getOptionLabel(options: { value: string; label: string }[], value: string): string {
+  return options.find((opt) => opt.value === value)?.label ?? value;
+}
 
 export const CatalogPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -30,7 +48,6 @@ export const CatalogPage: React.FC = () => {
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [sortBy, setSortBy] = useState<SortOption>('latest');
-  const [pricePreset, setPricePreset] = useState<PricePreset>('all');
   const [wishlistOnly, setWishlistOnly] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState(searchParams.get('search') || '');
@@ -46,6 +63,32 @@ export const CatalogPage: React.FC = () => {
   useEffect(() => {
     setLocalSearch(searchQuery);
   }, [searchQuery]);
+
+  const appliedFilters: CatalogFilters = useMemo(
+    () => ({
+      isLocal: searchParams.get('is_local') === '1',
+      locations: parseListParam(searchParams.get('locations')),
+      paymentMethods: parseListParam(searchParams.get('payment_methods')),
+      shippingOptions: parseListParam(searchParams.get('shipping_options')),
+      promoPrograms: parseListParam(searchParams.get('promo_programs')),
+      minPrice: searchParams.get('min_price') || '',
+      maxPrice: searchParams.get('max_price') || '',
+    }),
+    [searchParams]
+  );
+
+  const hasActiveFilters = Boolean(
+    selectedCategory ||
+      searchQuery ||
+      wishlistOnly ||
+      appliedFilters.isLocal ||
+      appliedFilters.locations.length > 0 ||
+      appliedFilters.paymentMethods.length > 0 ||
+      appliedFilters.shippingOptions.length > 0 ||
+      appliedFilters.promoPrograms.length > 0 ||
+      appliedFilters.minPrice ||
+      appliedFilters.maxPrice
+  );
 
   useEffect(() => {
     async function fetchCategories() {
@@ -68,6 +111,19 @@ export const CatalogPage: React.FC = () => {
           search: searchQuery || undefined,
           page: currentPage,
           per_page: 16,
+          is_local: appliedFilters.isLocal || undefined,
+          locations: appliedFilters.locations.length ? appliedFilters.locations : undefined,
+          payment_methods: appliedFilters.paymentMethods.length
+            ? appliedFilters.paymentMethods
+            : undefined,
+          shipping_options: appliedFilters.shippingOptions.length
+            ? appliedFilters.shippingOptions
+            : undefined,
+          promo_programs: appliedFilters.promoPrograms.length
+            ? appliedFilters.promoPrograms
+            : undefined,
+          min_price: appliedFilters.minPrice ? Number(appliedFilters.minPrice) : undefined,
+          max_price: appliedFilters.maxPrice ? Number(appliedFilters.maxPrice) : undefined,
         });
         setProducts(res.data || []);
         setMeta(res.meta || {});
@@ -78,7 +134,7 @@ export const CatalogPage: React.FC = () => {
       }
     }
     fetchProducts();
-  }, [selectedCategory, searchQuery, currentPage]);
+  }, [selectedCategory, searchQuery, currentPage, appliedFilters]);
 
   const handleCategoryChange = (catId?: number) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -111,9 +167,45 @@ export const CatalogPage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleApplyFilters = (filters: CatalogFilters) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('page');
+
+    const setOrDelete = (key: string, value?: string) => {
+      if (value) {
+        nextParams.set(key, value);
+      } else {
+        nextParams.delete(key);
+      }
+    };
+
+    setOrDelete('is_local', filters.isLocal ? '1' : undefined);
+    setOrDelete('locations', filters.locations.length ? filters.locations.join(',') : undefined);
+    setOrDelete(
+      'payment_methods',
+      filters.paymentMethods.length ? filters.paymentMethods.join(',') : undefined
+    );
+    setOrDelete(
+      'shipping_options',
+      filters.shippingOptions.length ? filters.shippingOptions.join(',') : undefined
+    );
+    setOrDelete(
+      'promo_programs',
+      filters.promoPrograms.length ? filters.promoPrograms.join(',') : undefined
+    );
+    setOrDelete('min_price', filters.minPrice || undefined);
+    setOrDelete('max_price', filters.maxPrice || undefined);
+
+    setSearchParams(nextParams);
+    setMobileFilterOpen(false);
+  };
+
+  const handleRemoveFilterChip = (updater: (prev: CatalogFilters) => CatalogFilters) => {
+    handleApplyFilters(updater(appliedFilters));
+  };
+
   const handleResetFilters = () => {
     setSearchParams(new URLSearchParams());
-    setPricePreset('all');
     setSortBy('latest');
     setWishlistOnly(false);
     setLocalSearch('');
@@ -125,16 +217,6 @@ export const CatalogPage: React.FC = () => {
 
     if (wishlistOnly) {
       list = list.filter((p) => wishlistIds.includes(p.id));
-    }
-
-    if (pricePreset !== 'all') {
-      list = list.filter((p) => {
-        const price = p.min_price || p.base_price || 0;
-        if (pricePreset === 'under_100k') return price < 100000;
-        if (pricePreset === '100k_500k') return price >= 100000 && price <= 500000;
-        if (pricePreset === 'above_500k') return price > 500000;
-        return true;
-      });
     }
 
     if (sortBy === 'price_asc') {
@@ -150,115 +232,107 @@ export const CatalogPage: React.FC = () => {
     }
 
     return list;
-  }, [products, pricePreset, sortBy, wishlistOnly, wishlistIds]);
+  }, [products, sortBy, wishlistOnly, wishlistIds]);
 
   const activeCategoryName = categories.find((c) => c.id === selectedCategory)?.name;
-  const hasActiveFilters =
-    !!selectedCategory || !!searchQuery || pricePreset !== 'all' || wishlistOnly;
 
-  const filterPanelContent = (
-    <div className="space-y-6">
-      {/* Categories */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
-          <Filter className="w-4 h-4 text-brand-600" />
-          <h3 className="text-sm font-bold text-ink-primary">Kategori</h3>
-        </div>
-
-        <div className="space-y-1">
-          <button
-            type="button"
-            onClick={() => handleCategoryChange(undefined)}
-            className={cn(
-              'w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors',
-              !selectedCategory
-                ? 'bg-brand-50 text-brand-700'
-                : 'text-ink-secondary hover:bg-slate-50 hover:text-ink-primary'
-            )}
-          >
-            Semua Kategori
-          </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => handleCategoryChange(cat.id)}
-              className={cn(
-                'w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-between',
-                selectedCategory === cat.id
-                  ? 'bg-brand-50 text-brand-700'
-                  : 'text-ink-secondary hover:bg-slate-50 hover:text-ink-primary'
-              )}
-            >
-              <span className="truncate">{cat.name}</span>
-              {cat.products_count !== undefined && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                  {cat.products_count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Price Range */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100">
-          <SlidersHorizontal className="w-4 h-4 text-brand-600" />
-          <h3 className="text-sm font-bold text-ink-primary">Rentang Harga</h3>
-        </div>
-
-        <div className="space-y-1.5">
-          {[
-            { key: 'all', label: 'Semua Harga' },
-            { key: 'under_100k', label: 'Di bawah Rp 100.000' },
-            { key: '100k_500k', label: 'Rp 100.000 - Rp 500.000' },
-            { key: 'above_500k', label: 'Di atas Rp 500.000' },
-          ].map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => {
-                setPricePreset(opt.key as PricePreset);
-                setMobileFilterOpen(false);
-              }}
-              className={cn(
-                'w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-colors',
-                pricePreset === opt.key
-                  ? 'bg-brand-50 text-brand-700'
-                  : 'text-ink-secondary hover:bg-slate-50 hover:text-ink-primary'
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Wishlist toggle */}
-      <div className="pt-2 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => {
-            setWishlistOnly((v) => !v);
-            setMobileFilterOpen(false);
-          }}
-          className={cn(
-            'w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all',
-            wishlistOnly
-              ? 'bg-rose-50 border-rose-200 text-rose-700'
-              : 'bg-surface-bg border-slate-200 text-ink-primary hover:border-rose-200'
-          )}
-        >
-          <span className="inline-flex items-center gap-2">
-            <Heart className={cn('w-4 h-4', wishlistOnly ? 'fill-rose-500 text-rose-500' : 'text-slate-400')} />
-            Hanya Wishlist Saya
-          </span>
-          <span className="text-[11px] font-bold">{wishlistIds.length}</span>
-        </button>
-      </div>
-    </div>
-  );
+  const activeFilterChips: { key: string; label: string; onRemove: () => void }[] = [
+    ...(activeCategoryName
+      ? [
+          {
+            key: 'category',
+            label: `Kategori: ${activeCategoryName}`,
+            onRemove: () => handleCategoryChange(undefined),
+          },
+        ]
+      : []),
+    ...(searchQuery
+      ? [
+          {
+            key: 'search',
+            label: `"${searchQuery}"`,
+            onRemove: () => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('search');
+              next.delete('page');
+              setSearchParams(next);
+            },
+          },
+        ]
+      : []),
+    ...(wishlistOnly
+      ? [
+          {
+            key: 'wishlist',
+            label: 'Wishlist Saya',
+            onRemove: () => setWishlistOnly(false),
+          },
+        ]
+      : []),
+    ...(appliedFilters.isLocal
+      ? [
+          {
+            key: 'local',
+            label: 'Lokal',
+            onRemove: () => handleRemoveFilterChip((prev) => ({ ...prev, isLocal: false })),
+          },
+        ]
+      : []),
+    ...appliedFilters.locations.map((city) => ({
+      key: `loc-${city}`,
+      label: `Lokasi: ${city}`,
+      onRemove: () =>
+        handleRemoveFilterChip((prev) => ({
+          ...prev,
+          locations: prev.locations.filter((item) => item !== city),
+        })),
+    })),
+    ...appliedFilters.paymentMethods.map((method) => ({
+      key: `pay-${method}`,
+      label: getOptionLabel(PAYMENT_METHOD_OPTIONS, method),
+      onRemove: () =>
+        handleRemoveFilterChip((prev) => ({
+          ...prev,
+          paymentMethods: prev.paymentMethods.filter((item) => item !== method),
+        })),
+    })),
+    ...appliedFilters.shippingOptions.map((option) => ({
+      key: `ship-${option}`,
+      label: `Pengiriman: ${getOptionLabel(SHIPPING_OPTION_LIST, option)}`,
+      onRemove: () =>
+        handleRemoveFilterChip((prev) => ({
+          ...prev,
+          shippingOptions: prev.shippingOptions.filter((item) => item !== option),
+        })),
+    })),
+    ...appliedFilters.promoPrograms.map((promo) => ({
+      key: `promo-${promo}`,
+      label: getOptionLabel(PROMO_PROGRAM_OPTIONS, promo),
+      onRemove: () =>
+        handleRemoveFilterChip((prev) => ({
+          ...prev,
+          promoPrograms: prev.promoPrograms.filter((item) => item !== promo),
+        })),
+    })),
+    ...(appliedFilters.minPrice || appliedFilters.maxPrice
+      ? [
+          {
+            key: 'price-range',
+            label: `Harga: ${
+              appliedFilters.minPrice ? formatRupiah(Number(appliedFilters.minPrice)) : 'Rp 0'
+            } — ${
+              appliedFilters.maxPrice ? formatRupiah(Number(appliedFilters.maxPrice)) : 'Maks'
+            }`,
+            onRemove: () =>
+              handleRemoveFilterChip((prev) => ({
+                ...prev,
+                minPrice: '',
+                maxPrice: '',
+              })),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-6 pb-16">
@@ -272,6 +346,7 @@ export const CatalogPage: React.FC = () => {
             <p className="text-xs sm:text-sm text-ink-secondary mt-0.5">
               Menampilkan <strong className="text-ink-primary">{displayedProducts.length}</strong> produk
               {meta.total ? ` dari total ${meta.total} produk` : ''}
+              {searchQuery ? ` untuk "${searchQuery}"` : ''}
             </p>
           </div>
 
@@ -286,6 +361,23 @@ export const CatalogPage: React.FC = () => {
             >
               Filter
             </Button>
+
+            {/* Wishlist Quick Toggle */}
+            <button
+              type="button"
+              onClick={() => setWishlistOnly((v) => !v)}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all',
+                wishlistOnly
+                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                  : 'bg-surface-bg border-slate-200 text-ink-primary hover:border-rose-200'
+              )}
+            >
+              <Heart
+                className={cn('w-3.5 h-3.5', wishlistOnly ? 'fill-rose-500 text-rose-500' : 'text-slate-400')}
+              />
+              <span>Wishlist ({wishlistIds.length})</span>
+            </button>
 
             {/* Sort Select */}
             <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-bg border border-slate-200 text-xs">
@@ -346,9 +438,9 @@ export const CatalogPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Inline Catalog Search + Active Filter Chips */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-          <form onSubmit={handleLocalSearchSubmit} className="relative flex-1 max-w-md">
+        {/* Inline Catalog Search */}
+        <div className="pt-3 border-t border-slate-100">
+          <form onSubmit={handleLocalSearchSubmit} className="relative max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
@@ -364,68 +456,42 @@ export const CatalogPage: React.FC = () => {
               Terapkan
             </button>
           </form>
-
-          {hasActiveFilters && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeCategoryName && (
-                <button
-                  type="button"
-                  onClick={() => handleCategoryChange(undefined)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 text-[11px] font-semibold border border-brand-200 hover:bg-brand-100"
-                >
-                  <span>Kategori: {activeCategoryName}</span>
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = new URLSearchParams(searchParams);
-                    next.delete('search');
-                    setSearchParams(next);
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-50 text-secondary-700 text-[11px] font-semibold border border-secondary-200 hover:bg-secondary-100"
-                >
-                  <span>&ldquo;{searchQuery}&rdquo;</span>
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-              {pricePreset !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => setPricePreset('all')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 text-[11px] font-semibold border border-amber-200"
-                >
-                  <span>Filter Harga Aktif</span>
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-              {wishlistOnly && (
-                <button
-                  type="button"
-                  onClick={() => setWishlistOnly(false)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-semibold border border-rose-200"
-                >
-                  <span>Wishlist</span>
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 lg:gap-8">
         {/* Desktop Sidebar Filters */}
         <aside className="hidden lg:block lg:col-span-1">
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-card p-5 sticky top-28">
-            {filterPanelContent}
+          <div className="sticky top-28">
+            <CatalogFilterSidebar
+              categories={categories}
+              selectedCategory={selectedCategory}
+              onCategoryChange={handleCategoryChange}
+              appliedFilters={appliedFilters}
+              onApplyFilters={handleApplyFilters}
+            />
           </div>
         </aside>
 
         {/* Product Grid / List */}
-        <div className="lg:col-span-3 space-y-6">
+        <div className="lg:col-span-3 space-y-4">
+          {activeFilterChips.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex flex-wrap items-center gap-2 shadow-2xs">
+              <span className="text-xs font-semibold text-slate-500 mr-1">Filter Aktif:</span>
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={chip.onRemove}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-semibold transition-colors"
+                >
+                  <span>{chip.label}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              ))}
+            </div>
+          )}
+
           {loading ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
               {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -436,7 +502,7 @@ export const CatalogPage: React.FC = () => {
             <EmptyState
               icon={<Search className="w-7 h-7 text-brand-600" />}
               title="Tidak ada produk yang cocok"
-              description="Coba ubah kata kunci pencarian, rentang harga, atau pilih kategori lain."
+              description="Coba ubah kata kunci pencarian, rentang harga, atau sesuaikan filter Anda."
               action={
                 <Button variant="primary" size="md" onClick={handleResetFilters}>
                   Tampilkan Semua Produk
@@ -491,20 +557,16 @@ export const CatalogPage: React.FC = () => {
         isOpen={mobileFilterOpen}
         onClose={() => setMobileFilterOpen(false)}
         title="Filter Katalog"
-        description="Sesuaikan kategori & rentang harga produk"
-        size="sm"
-        footer={
-          <div className="flex items-center gap-2 w-full">
-            <Button variant="outline" size="sm" fullWidth onClick={handleResetFilters}>
-              Reset
-            </Button>
-            <Button variant="primary" size="sm" fullWidth onClick={() => setMobileFilterOpen(false)}>
-              Terapkan
-            </Button>
-          </div>
-        }
+        description="Sesuaikan kategori, lokasi, pengiriman & rentang harga"
+        size="md"
       >
-        {filterPanelContent}
+        <CatalogFilterSidebar
+          categories={categories}
+          selectedCategory={selectedCategory}
+          onCategoryChange={handleCategoryChange}
+          appliedFilters={appliedFilters}
+          onApplyFilters={handleApplyFilters}
+        />
       </Modal>
     </div>
   );
